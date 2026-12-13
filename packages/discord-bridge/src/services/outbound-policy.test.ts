@@ -50,6 +50,39 @@ describe('Jeremy-bound outbound policy', () => {
     expect(violations.map((violation) => violation.ruleId)).toContain('eli5.document_shape');
   });
 
+  it('allows a requested grocery list to use the full Discord message limit', () => {
+    const groceryList = [
+      '- Apples',
+      '- Bananas',
+      '- Bread',
+      '- Butter',
+      '- Carrots',
+      '- Cheese',
+      '- Coffee',
+      '- Eggs',
+      '- Milk',
+      '- Rice',
+    ].join('\n');
+    expect(groceryList.length).toBeGreaterThan(40);
+    expect(decide(groceryList)).toEqual({ allowed: true, overridden: false });
+  });
+
+  it('still blocks a header followed by bullets', () => {
+    const violations = inspectInteractiveReply(
+      '## Groceries\n- Apples\n- Bananas\n- Bread\n- Butter\n- Milk',
+      2_000,
+    );
+    expect(violations.map((violation) => violation.ruleId)).toContain('eli5.document_shape');
+  });
+
+  it('still blocks a status report with bullets mixed into prose', () => {
+    const violations = inspectInteractiveReply(
+      'Here is the current status.\nThis covers the latest run.\nOne more note follows.\n- First check passed\n- Second check passed\n- Third check passed\n- Fourth check passed\n- Fifth check passed',
+      2_000,
+    );
+    expect(violations.map((violation) => violation.ruleId)).toContain('eli5.document_shape');
+  });
+
   it('strips URLs before lexical checks', () => {
     const violations = inspectInteractiveReply(
       'Reference: https://example.com/jobs.json/worker.ts/123e4567-e89b-12d3-a456-426614174000',

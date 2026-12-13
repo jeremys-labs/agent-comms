@@ -169,14 +169,6 @@ function deny(statusCode: number, violations: OutboundViolation[]): OutboundPoli
 
 export function inspectInteractiveReply(text: string, maxChars?: number): OutboundViolation[] {
   const violations: OutboundViolation[] = [];
-  if (maxChars !== undefined && text.length > maxChars) {
-    violations.push({
-      ruleId: 'eli5.length',
-      message: `The message is ${text.length} characters; this channel allows ${maxChars}.`,
-      repair: `Shorten the complete reply to ${maxChars} characters or fewer before it is split for delivery.`,
-    });
-  }
-
   const lines = text.split(/\r?\n/);
   const documentHeaders = lines.filter((line) => (
     /^\s*#{1,6}\s+\S/.test(line)
@@ -184,8 +176,24 @@ export function inspectInteractiveReply(text: string, maxChars?: number): Outbou
     || /^\s*\d+\.\s+\*\*[^*]+\*\*/.test(line)
   ));
   const bullets = lines.filter((line) => /^\s*[-*•]\s+\S/.test(line));
+  const proseLines = lines.filter((line) => line.trim() !== '' && !/^\s*[-*•]\s+\S/.test(line));
   const boldSpans = text.match(/\*\*[^*]+\*\*/g) ?? [];
-  if (documentHeaders.length > 0 || bullets.length > 4 || boldSpans.length > 3) {
+  const pureList = bullets.length > 0
+    && bullets.length <= 40
+    && documentHeaders.length === 0
+    && proseLines.length <= 2
+    && boldSpans.length <= 3;
+  const effectiveMaxChars = pureList && maxChars !== undefined ? Math.max(maxChars, 2_000) : maxChars;
+
+  if (effectiveMaxChars !== undefined && text.length > effectiveMaxChars) {
+    violations.push({
+      ruleId: 'eli5.length',
+      message: `The message is ${text.length} characters; this channel allows ${effectiveMaxChars}.`,
+      repair: `Shorten the complete reply to ${effectiveMaxChars} characters or fewer before it is split for delivery.`,
+    });
+  }
+
+  if (documentHeaders.length > 0 || (!pureList && bullets.length > 4) || boldSpans.length > 3) {
     violations.push({
       ruleId: 'eli5.document_shape',
       message: 'The reply is formatted like a document instead of a conversational message.',
