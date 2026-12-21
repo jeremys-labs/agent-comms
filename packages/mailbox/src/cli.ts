@@ -4,7 +4,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { AgentMailRefusal, createAgentMailStore, type AgentMailPriority, type AgentMailStatus, type AgentMailType } from './index.js';
 import { buildBranchReviewManifest } from './branch-review-manifest.js';
-import { validateSingleRecipient } from './recipients.js';
+import { parseRecipients } from './recipients.js';
 
 interface ParsedArgs {
   command: string;
@@ -248,10 +248,11 @@ const USAGE = `agent-mail — durable local mailbox for agent-to-agent coordinat
 Usage: agent-mail <command> [options]
 
 Commands:
-  send    --from <agent> --to <agent> --type <type> --subject <s> (--body <md> | --body-file <path>)
+  send    --from <agent> --to <agent[,agent...]> --type <type> --subject <s> (--body <md> | --body-file <path>)
           [--project <p>] [--priority low|normal|high] [--requires-response]
           [--waits-on "<external blocker>"]   (agent-time rule override, kept in metadata)
   inbox   --agent <agent> [--status new|acked|closed]   (closed excluded unless --status given)
+  list-open   (all non-closed messages across recipients; read-only rollup interface)
   ack     --agent <agent> --id <messageId>
   reply   --agent <agent> --id <messageId> (--body <md> | --body-file <path>)
           [--subject <s>] [--priority low|normal|high] [--requires-response]
@@ -307,9 +308,8 @@ function main(): void {
   try {
     switch (command) {
       case 'send': {
-        const message = store.send({
+        const common = {
           fromAgent: getRequired(options, 'from'),
-          toAgent: validateSingleRecipient(getRequired(options, 'to')),
           type: getRequired(options, 'type') as AgentMailType,
           subject: getRequired(options, 'subject'),
           bodyMd: readBody(options),
@@ -317,8 +317,11 @@ function main(): void {
           requiresResponse: getBoolean(options, 'requires-response'),
           priority: (getOptional(options, 'priority') as AgentMailPriority | undefined) ?? 'normal',
           waitsOn: getOptional(options, 'waits-on'),
-        });
-        printJson(message);
+        };
+        const messages = parseRecipients(getRequired(options, 'to')).map((toAgent) =>
+          store.send({ ...common, toAgent })
+        );
+        printJson(messages.length === 1 ? messages[0] : messages);
         break;
       }
       case 'inbox': {
@@ -327,6 +330,18 @@ function main(): void {
           status: getOptional(options, 'status') as AgentMailStatus | undefined,
         });
         printJson(messages);
+        break;
+      }
+      case 'list-open': {
+        printJson(store.listOpen().map((message) => ({
+          id: message.id,
+          fromAgent: message.fromAgent,
+          toAgent: message.toAgent,
+          status: message.status,
+          createdAt: message.createdAt,
+          subject: message.subject,
+          requiresResponse: message.requiresResponse,
+        })));
         break;
       }
       case 'ack': {
