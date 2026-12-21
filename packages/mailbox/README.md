@@ -40,10 +40,16 @@ agent-mail send \
   --requires-response
 
 agent-mail inbox --agent marcus --status new
+agent-mail list-open
 agent-mail ack --agent marcus --id msg_123
 agent-mail reply --agent marcus --id msg_123 --body "I own it."
 agent-mail close --agent marcus --id msg_123
 ```
+
+`send --to` accepts one known agent key or a comma-separated list of known
+agent keys. A list creates one independent message per recipient. `list-open`
+is the read-only fleet rollup interface: it returns only message id, sender,
+recipient, status, creation time, subject, and requires-response state.
 
 # Branch review handoffs
 

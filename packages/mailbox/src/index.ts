@@ -119,6 +119,7 @@ export interface AgentMailStore {
   send(input: SendAgentMailInput): AgentMailMessage;
   reply(input: ReplyAgentMailInput): AgentMailMessage;
   listInbox(input: ListAgentMailInput): AgentMailMessage[];
+  listOpen(): AgentMailMessage[];
   getMessage(messageId: string): AgentMailMessage | null;
   getThread(correlationId: string): AgentMailMessage[];
   listEvents(messageId: string): AgentMailEvent[];
@@ -312,6 +313,11 @@ export function createAgentMailStore(dbPath = resolveAgentMailDbPath()): AgentMa
       AND (? IS NOT NULL OR status != 'closed')
     ORDER BY created_at ASC, rowid ASC
   `);
+  const selectOpen = db.prepare(`
+    SELECT * FROM messages
+    WHERE status != 'closed'
+    ORDER BY created_at ASC, rowid ASC
+  `);
   const selectThread = db.prepare('SELECT * FROM messages WHERE correlation_id = ? ORDER BY created_at ASC, rowid ASC');
   const selectEvents = db.prepare('SELECT * FROM message_events WHERE message_id = ? ORDER BY created_at ASC');
   const updateAck = db.prepare(`
@@ -430,6 +436,10 @@ export function createAgentMailStore(dbPath = resolveAgentMailDbPath()): AgentMa
     listInbox(input) {
       const status = input.status ?? null;
       return (selectInbox.all(input.agent, status, status, status) as MessageRow[]).map(mapMessageRow);
+    },
+
+    listOpen() {
+      return (selectOpen.all() as MessageRow[]).map(mapMessageRow);
     },
 
     getMessage(messageId) {

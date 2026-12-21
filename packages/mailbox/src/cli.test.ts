@@ -37,6 +37,36 @@ describe('agent-mail CLI help', () => {
 });
 
 describe('agent-mail CLI handoffs', () => {
+  it('expands comma-separated recipients into separate stored messages', () => {
+    const mailDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mail-cli-'));
+    const agentsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mail-agents-'));
+    for (const agent of ['isla', 'eli', 'marcus']) fs.mkdirSync(path.join(agentsRoot, agent));
+    try {
+      const result = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', cliPath, 'send', '--from', 'isla', '--to', 'eli,marcus', '--type', 'note', '--subject', 'Poll', '--body', 'Question'],
+        { encoding: 'utf8', env: { ...process.env, AGENT_MAIL_DIR: mailDir, AGENTS_ROOT: agentsRoot } },
+      );
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout).map((message: { toAgent: string }) => message.toAgent))
+        .toEqual(['eli', 'marcus']);
+
+      const open = spawnSync(process.execPath, ['--import', 'tsx', cliPath, 'list-open'], {
+        encoding: 'utf8', env: { ...process.env, AGENT_MAIL_DIR: mailDir, AGENTS_ROOT: agentsRoot },
+      });
+      expect(open.status).toBe(0);
+      const openMessages = JSON.parse(open.stdout);
+      expect(openMessages.map((message: { toAgent: string }) => message.toAgent))
+        .toEqual(['eli', 'marcus']);
+      expect(Object.keys(openMessages[0]).sort()).toEqual([
+        'createdAt', 'fromAgent', 'id', 'requiresResponse', 'status', 'subject', 'toAgent',
+      ]);
+    } finally {
+      fs.rmSync(mailDir, { recursive: true, force: true });
+      fs.rmSync(agentsRoot, { recursive: true, force: true });
+    }
+  });
+
   it('persists machine alerts through the real CLI contract', () => {
     const mailDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mail-cli-'));
     try {
