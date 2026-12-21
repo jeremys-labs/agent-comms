@@ -5,9 +5,26 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { resolveJournal, resolveJournalRoute } from './cli.js';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const cliPath = fileURLToPath(new URL('./cli.ts', import.meta.url));
+let sharedAgentsRoot = '';
+
+beforeAll(() => {
+  sharedAgentsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mail-cli-agents-'));
+  const keys = ['eli', 'hercule', 'isla', 'marcus'];
+  for (const key of keys) fs.mkdirSync(path.join(sharedAgentsRoot, key));
+  fs.mkdirSync(path.join(sharedAgentsRoot, 'SHARED'));
+  fs.writeFileSync(path.join(sharedAgentsRoot, 'SHARED', 'roster.json'), JSON.stringify({
+    agents: keys.map((key) => ({ key })),
+  }));
+  process.env.AGENTS_ROOT = sharedAgentsRoot;
+});
+
+afterAll(() => {
+  delete process.env.AGENTS_ROOT;
+  fs.rmSync(sharedAgentsRoot, { recursive: true, force: true });
+});
 
 function runCli(args: string[]): { stdout: string; status: number } {
   const env = { ...process.env };
