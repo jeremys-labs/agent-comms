@@ -338,6 +338,7 @@ function main(): void {
           fromAgent: message.fromAgent,
           toAgent: message.toAgent,
           status: message.status,
+          type: message.type,
           createdAt: message.createdAt,
           subject: message.subject,
           requiresResponse: message.requiresResponse,
