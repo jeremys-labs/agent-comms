@@ -41,6 +41,10 @@ describe('agent-mail CLI handoffs', () => {
     const mailDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mail-cli-'));
     const agentsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mail-agents-'));
     for (const agent of ['isla', 'eli', 'marcus']) fs.mkdirSync(path.join(agentsRoot, agent));
+    fs.mkdirSync(path.join(agentsRoot, 'SHARED'));
+    fs.writeFileSync(path.join(agentsRoot, 'SHARED', 'roster.json'), JSON.stringify({
+      agents: ['isla', 'eli', 'marcus'].map((key) => ({ key })),
+    }));
     try {
       const result = spawnSync(
         process.execPath,
