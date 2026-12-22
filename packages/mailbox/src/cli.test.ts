@@ -80,7 +80,7 @@ describe('agent-mail CLI handoffs', () => {
       expect(openMessages.map((message: { toAgent: string }) => message.toAgent))
         .toEqual(['eli', 'marcus']);
       expect(Object.keys(openMessages[0]).sort()).toEqual([
-        'createdAt', 'fromAgent', 'id', 'requiresResponse', 'status', 'subject', 'toAgent',
+        'createdAt', 'fromAgent', 'id', 'requiresResponse', 'status', 'subject', 'toAgent', 'type',
       ]);
     } finally {
       fs.rmSync(mailDir, { recursive: true, force: true });
