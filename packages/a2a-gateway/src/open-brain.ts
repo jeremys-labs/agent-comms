@@ -10,6 +10,8 @@ const DEFAULT_AGENTS_ROOT = '/Volumes/Repo-Drive/agents';
 interface OpenBrainRuntimeConfig {
   agentId: string;
   endpointUrl: string;
+  /** Sent as the x-brain-key header, never in the URL: Kong logs the full request URI. */
+  mcpAccessKey: string;
   agentMemoryKey: string;
 }
 
@@ -67,9 +69,7 @@ function resolveOpenBrainRuntimeConfig(agentKey: string): OpenBrainRuntimeConfig
   if (!projectUrl || !mcpAccessKey || !agentId || !agentMemoryKey) return null;
 
   const url = new URL('/functions/v1/open-brain-mcp', projectUrl);
-  url.searchParams.set('key', mcpAccessKey);
-  url.searchParams.set('agent_key', agentMemoryKey);
-  return { agentId, endpointUrl: url.toString(), agentMemoryKey };
+  return { agentId, endpointUrl: url.toString(), mcpAccessKey, agentMemoryKey };
 }
 
 async function callOpenBrainTool(
@@ -82,6 +82,7 @@ async function callOpenBrainTool(
     headers: {
       Accept: 'application/json, text/event-stream',
       'Content-Type': 'application/json',
+      'x-brain-key': config.mcpAccessKey,
       'x-agent-memory-key': config.agentMemoryKey,
     },
     body: JSON.stringify({
