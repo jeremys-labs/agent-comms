@@ -53,7 +53,8 @@ Useful environment:
 - `A2A_GATEWAY_HOST` defaults to `127.0.0.1`
 - `A2A_GATEWAY_PORT` defaults to `4378`
 - `A2A_GATEWAY_BASE_URL` overrides the public URL published in agent cards
-- `A2A_GATEWAY_BEARER_TOKEN` enables bearer auth on JSON-RPC task endpoints
+- `A2A_GATEWAY_BEARER_TOKEN` is the bearer token for JSON-RPC task endpoints. If it is unset or empty,
+  the gateway starts, logs an error, and refuses every task request
 - `A2A_GATEWAY_AGENTS=zara,hercule,isla` filters the exposed agent list
 - `A2A_GATEWAY_STATE_DIR` stores the gateway task JSONL log
 
