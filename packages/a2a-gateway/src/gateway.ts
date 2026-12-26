@@ -18,7 +18,7 @@ function json(res: http.ServerResponse, status: number, value: unknown): void {
 }
 
 function authorized(req: http.IncomingMessage): boolean {
-  if (!config.bearerToken) return true;
+  if (!config.bearerToken) return false;
   return req.headers.authorization === `Bearer ${config.bearerToken}`;
 }
 
@@ -73,6 +73,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(config.port, config.host, () => {
+  if (!config.bearerToken) {
+    console.error('[a2a-gateway] A2A_GATEWAY_BEARER_TOKEN is not set: every task request will be refused');
+  }
   console.log(`[a2a-gateway] listening on http://${config.host}:${config.port}`);
   for (const agent of config.agents) {
     console.log(`[a2a-gateway] ${agent.key} card: ${config.baseUrl}/agents/${agent.key}/.well-known/agent-card.json`);
