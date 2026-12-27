@@ -64,6 +64,7 @@ export class DiscordGatewayClient {
   constructor(
     private readonly token: string,
     private readonly onMessageCreate: (event: DiscordMessageEvent) => void,
+    private readonly onReady: () => void = () => {},
   ) {}
 
   connect(): void {
@@ -176,6 +177,7 @@ export class DiscordGatewayClient {
       if (payload.t === 'READY') {
         this.reconnectAttempts = 0;
         this.selfUserIdValue = payload.d?.user?.id ?? this.selfUserIdValue;
+        this.onReady();
       }
       if (payload.t === 'MESSAGE_CREATE') {
         try {

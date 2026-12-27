@@ -44,15 +44,42 @@ describe('discord REST backfill', () => {
     expect(readBridgeState(tmpDir).lastSeenMessageIds['eli:eli:c1']).toBe('102');
   });
 
-  it('does not backfill a subscription with no last seen id', async () => {
+  it('starts a new subscription from now, so a message sent during a later drop is recovered', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await backfillBindingMessages(tmpDir, binding, 'token');
-
-    expect(result.queued).toBe(0);
-    expect(result.agents).toEqual([]);
+    const before = Date.now();
+    const first = await backfillBindingMessages(tmpDir, binding, 'token');
+    expect(first).toEqual({ queued: 0, agents: [], failures: [] });
     expect(fetchMock).not.toHaveBeenCalled();
+
+    // The marker is a Discord id for roughly now, so old history is not replayed.
+    const marker = readBridgeState(tmpDir).lastSeenMessageIds['eli:eli:c1']!;
+    const markerMs = Number((BigInt(marker) >> 22n) + 1420070400000n);
+    expect(markerMs).toBeGreaterThanOrEqual(before - 61_000);
+    expect(markerMs).toBeLessThanOrEqual(Date.now());
+
+    const missed = String(BigInt(marker) + 1n);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: missed, channel_id: 'c1', content: 'hi', author: { id: 'alison' } }],
+    });
+    expect((await backfillBindingMessages(tmpDir, binding, 'token')).queued).toBe(1);
+  });
+
+  it('keeps going, and still reports what it queued, when one channel fails', async () => {
+    const two = { ...binding, subscriptions: [{ agentKey: 'eli', channelId: 'bad' }, { agentKey: 'eli', channelId: 'c1' }] };
+    markSeen(tmpDir, 'eli:eli:bad', '100');
+    markSeen(tmpDir, 'eli:eli:c1', '100');
+    vi.stubGlobal('fetch', vi.fn(async (url: URL) => (String(url).includes('/bad/')
+      ? { ok: false, status: 403, statusText: 'Forbidden' }
+      : { ok: true, json: async () => [{ id: '101', channel_id: 'c1', content: 'hi', author: { id: 'jeremy' } }] })));
+
+    const result = await backfillBindingMessages(tmpDir, two, 'token');
+
+    expect(result.queued).toBe(1);
+    expect(result.agents).toEqual(['eli']);
+    expect(result.failures).toEqual([expect.stringContaining('channel bad: 403')]);
   });
 
   it('does not re-deliver messages the live gateway path already delivered (duplicate-inbound regression)', async () => {
