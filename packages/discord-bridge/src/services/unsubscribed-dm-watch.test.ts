@@ -144,6 +144,45 @@ describe('unsubscribed DM watch', () => {
     });
   });
 
+  describe('alerts file', () => {
+    const statePath = () => path.join(root, 'bridge', 'unsubscribed-dm-alerts.json');
+
+    it.each([
+      ['half-written', '{"isla:dm-unsub'],
+      ['not an object', 'null'],
+      ['holding a bad id', '{"isla:dm-unsubscribed":"abc"}'],
+    ])('still alerts when the file is %s, and keeps the damaged copy', async (_label, damaged) => {
+      fs.mkdirSync(path.dirname(statePath()), { recursive: true });
+      fs.writeFileSync(statePath(), damaged);
+
+      await makeWatch().onMessage(binding, dm());
+      expect(alerts).toHaveLength(1);
+      await makeWatch().onMessage(binding, dm());
+
+      expect(alerts).toHaveLength(1);
+      expect(JSON.parse(fs.readFileSync(statePath(), 'utf8'))).toEqual({ 'isla:dm-unsubscribed': '200' });
+      const kept = fs.readdirSync(path.dirname(statePath())).filter((name) => name.includes('.damaged-'));
+      expect(kept).toHaveLength(1);
+      expect(fs.readFileSync(path.join(path.dirname(statePath()), kept[0]!), 'utf8')).toBe(damaged);
+    });
+
+    it('replaces the file in one step, so a crash cannot leave half of it', async () => {
+      const rename = vi.spyOn(fs, 'renameSync');
+      const write = vi.spyOn(fs, 'writeFileSync');
+      await makeWatch().onMessage(binding, dm());
+      expect(write.mock.calls.map(([target]) => target)).not.toContain(statePath());
+      expect(rename).toHaveBeenCalledWith(expect.any(String), statePath());
+    });
+  });
+
+  it('logs the result of every connect check, including when there is nothing to report', async () => {
+    openDm.mockImplementation(async (_t: string, id: string) => (id === JEREMY ? 'dm-subscribed' : 'dm-unsubscribed'));
+    await makeWatch().onReady(binding, 'token');
+    const lines = vi.mocked(console.log).mock.calls.map(([line]) => line);
+    expect(lines).toContain('[discord-bridge] [isla] DM check: Alison 0 message(s), 0 unanswered');
+    expect(lines).toContain('[discord-bridge] [isla] DM check: Jeremy subscribed');
+  });
+
   it('keeps the message text out of the alert, the state file and the logs', async () => {
     const watch = makeWatch();
     await watch.onMessage(binding, dm());
