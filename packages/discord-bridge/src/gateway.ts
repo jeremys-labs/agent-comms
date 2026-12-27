@@ -14,6 +14,7 @@ import { recordInboundExpected, recordOutboundSent } from './services/reconcile-
 import { routeDiscordMessageForBinding } from './services/bridge-router.js';
 import { backfillBindingMessages, subscriptionKey } from './services/discord-rest-backfill.js';
 import { wakeAgentRuntime } from './services/runtime-wake.js';
+import { createUnsubscribedDmWatch, mailUnsubscribedDmAlert } from './services/unsubscribed-dm-watch.js';
 import { captureKnowledgeGapReply } from './services/knowledge-gap-capture.js';
 import { formatDiscordBridgeIdentity } from './bridge-identity.js';
 import { createOutboundServer } from './outbound-server.js';
@@ -206,6 +207,9 @@ const socketHealthTimer = socketHealthIntervalMs > 0 ? setInterval(socketHealthC
 async function backfillBinding(binding: typeof bindings[number], token: string): Promise<void> {
   try {
     const result = await backfillBindingMessages(contentRoot, binding, token);
+    for (const failure of result.failures) {
+      console.error(`[discord-bridge] [${binding.name}] backfill error: ${failure}`);
+    }
     if (result.queued > 0) {
       console.log(`[discord-bridge] [${binding.name}] backfilled ${result.queued} missed message(s)`);
       for (const agentKey of result.agents) {
@@ -233,10 +237,13 @@ if (readyBindings.length === 0) {
   process.exit(1);
 }
 
+const unsubscribedDmWatch = createUnsubscribedDmWatch({ contentRoot, sendAlert: mailUnsubscribedDmAlert });
+
 for (const binding of readyBindings) {
   const token = process.env[binding.tokenEnvVar]!;
 
   const client: DiscordGatewayClient = new DiscordGatewayClient(token, (event) => {
+    void unsubscribedDmWatch.onMessage(binding, event);
     const routed = routeDiscordMessageForBinding(binding, event, client.selfUserId);
     if (!routed) return;
 
@@ -265,7 +272,7 @@ for (const binding of readyBindings) {
     } else if (wake.attempted) {
       console.error(`[discord-bridge] wake failed for ${routed.agentKey}: ${wake.reason}`);
     }
-  });
+  }, () => { void unsubscribedDmWatch.onReady(binding, token); });
 
   client.connect();
   clients.push(client);

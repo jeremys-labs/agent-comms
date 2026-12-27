@@ -1,25 +1,22 @@
 import type { DiscordBridgeBinding, DiscordBridgeInboxEntry, DiscordBridgeSubscription, DiscordMessageEvent } from '../types/bridge.js';
-import { getLastSeen, hasSeen, markSeen, appendInboxEntry } from './bridge-store.js';
+import { getLastSeen, hasSeen, markSeen, startCursor, appendInboxEntry } from './bridge-store.js';
 import { routeDiscordMessageForBinding } from './bridge-router.js';
 import { captureKnowledgeGapReply } from './knowledge-gap-capture.js';
+import { snowflakeAt, snowflakeCompare } from './snowflake.js';
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
+// Covers clock drift against Discord. Anything already delivered live is skipped by hasSeen.
+const NEW_CURSOR_MARGIN_MS = 60_000;
 
 export interface BackfillResult {
   queued: number;
   agents: string[];
+  /** Channels that could not be read. One bad channel does not stop the others. */
+  failures: string[];
 }
 
 export function subscriptionKey(binding: DiscordBridgeBinding, entry: Pick<DiscordBridgeInboxEntry, 'agentKey' | 'channelId' | 'threadId'>): string {
   return `${binding.name}:${entry.agentKey}:${entry.threadId ?? entry.channelId}`;
-}
-
-function snowflakeCompare(a: string, b: string): number {
-  const left = BigInt(a);
-  const right = BigInt(b);
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
 }
 
 function uniqueSubscriptions(subscriptions: DiscordBridgeSubscription[]): DiscordBridgeSubscription[] {
@@ -57,14 +54,24 @@ async function fetchMessagesAfter(token: string, channelId: string, after: strin
 export async function backfillBindingMessages(contentRoot: string, binding: DiscordBridgeBinding, token: string): Promise<BackfillResult> {
   let queued = 0;
   const agents = new Set<string>();
+  const failures: string[] = [];
 
   for (const subscription of uniqueSubscriptions(binding.subscriptions)) {
     const channelId = subscription.threadId ?? subscription.channelId;
     const key = `${binding.name}:${subscription.agentKey}:${channelId}`;
     const after = getLastSeen(contentRoot, key);
-    if (!after) continue;
+    if (!after) {
+      startCursor(contentRoot, key, snowflakeAt(Date.now() - NEW_CURSOR_MARGIN_MS));
+      continue;
+    }
 
-    const events = await fetchMessagesAfter(token, channelId, after);
+    let events: DiscordMessageEvent[];
+    try {
+      events = await fetchMessagesAfter(token, channelId, after);
+    } catch (error) {
+      failures.push(String(error));
+      continue;
+    }
     events.sort((a, b) => snowflakeCompare(a.id, b.id));
 
     for (const event of events) {
@@ -82,5 +89,5 @@ export async function backfillBindingMessages(contentRoot: string, binding: Disc
     }
   }
 
-  return { queued, agents: [...agents].sort() };
+  return { queued, agents: [...agents].sort(), failures };
 }

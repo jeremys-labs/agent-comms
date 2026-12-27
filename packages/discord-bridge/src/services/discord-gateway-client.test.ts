@@ -73,6 +73,16 @@ describe('DiscordGatewayClient crash hardening', () => {
     client.close();
   });
 
+  it('calls onReady on the first connect and on every reconnect, after the self id is known', () => {
+    const ids: Array<string | undefined> = [];
+    const client: DiscordGatewayClient = new DiscordGatewayClient('token', () => {}, () => { ids.push(client.selfUserId); });
+    const ready = { op: 0, t: 'READY', d: { user: { id: 'bot-self-id' } } };
+    (client as any).handlePayload(ready);
+    (client as any).handlePayload(ready);
+    expect(ids).toEqual(['bot-self-id', 'bot-self-id']);
+    client.close();
+  });
+
   it('stops reconnecting after a fatal close code (M2)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const client = new DiscordGatewayClient('token', () => {});

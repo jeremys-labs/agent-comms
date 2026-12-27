@@ -41,8 +41,15 @@ export function readBridgeState(contentRoot: string): BridgeState {
   }
 }
 
+function writeBridgeState(contentRoot: string, state: BridgeState): void {
+  const target = statePath(contentRoot);
+  ensureDir(path.dirname(target));
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+  fs.renameSync(tmp, target);
+}
+
 export function markSeen(contentRoot: string, subscriptionKey: string, messageId: string): void {
-  ensureDir(path.dirname(statePath(contentRoot)));
   const current = readBridgeState(contentRoot);
   current.lastSeenMessageIds[subscriptionKey] = messageId;
 
@@ -54,11 +61,14 @@ export function markSeen(contentRoot: string, subscriptionKey: string, messageId
     }
   }
   current.seenMessageIds[subscriptionKey] = seen;
+  writeBridgeState(contentRoot, current);
+}
 
-  const target = statePath(contentRoot);
-  const tmp = `${target}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(current, null, 2));
-  fs.renameSync(tmp, target);
+/** Give a subscription its first cursor. Backfill cannot run without one. */
+export function startCursor(contentRoot: string, subscriptionKey: string, messageId: string): void {
+  const current = readBridgeState(contentRoot);
+  current.lastSeenMessageIds[subscriptionKey] = messageId;
+  writeBridgeState(contentRoot, current);
 }
 
 export function getLastSeen(contentRoot: string, subscriptionKey: string): string | undefined {
