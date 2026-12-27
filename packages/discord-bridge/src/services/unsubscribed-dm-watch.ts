@@ -69,9 +69,30 @@ export function createUnsubscribedDmWatch(options: UnsubscribedDmWatchOptions) {
   const dmChannelIds = new Map<string, string>();
   let queue: Promise<void> = Promise.resolve();
 
-  const readAlerted = (): Record<string, string> => (
-    fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) as Record<string, string> : {}
-  );
+  /** A damaged file is set aside and treated as empty: a repeat alert is fine, a missing one is not. */
+  function readAlerted(): Record<string, string> {
+    if (!fs.existsSync(statePath)) return {};
+    try {
+      const alerted = JSON.parse(fs.readFileSync(statePath, 'utf8')) as Record<string, string>;
+      for (const id of Object.values(alerted)) BigInt(id);
+      return alerted;
+    } catch (error) {
+      console.error(`[discord-bridge] unsubscribed DM alerts file is damaged, starting a new one: ${String(error)}`);
+      try {
+        fs.renameSync(statePath, `${statePath}.damaged-${Date.now()}`);
+      } catch (renameError) {
+        console.error(`[discord-bridge] could not set the damaged file aside: ${String(renameError)}`);
+      }
+      return {};
+    }
+  }
+
+  function writeAlerted(alerted: Record<string, string>): void {
+    fs.mkdirSync(path.dirname(statePath), { recursive: true });
+    const tmp = `${statePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(alerted, null, 2));
+    fs.renameSync(tmp, statePath);
+  }
 
   async function alertOnce(binding: DiscordBridgeBinding, sender: string, channelId: string, events: DiscordMessageEvent[]): Promise<void> {
     const key = `${binding.name}:${channelId}`;
@@ -84,8 +105,7 @@ export function createUnsubscribedDmWatch(options: UnsubscribedDmWatchOptions) {
 
     await sendAlert({ agent: binding.name, sender, channelId, messages });
     // Recorded only after the send worked, so a failed alert is retried on the next connect.
-    fs.mkdirSync(path.dirname(statePath), { recursive: true });
-    fs.writeFileSync(statePath, JSON.stringify({ ...alerted, [key]: messages.at(-1)!.id }, null, 2));
+    writeAlerted({ ...alerted, [key]: messages.at(-1)!.id });
     console.log(`[discord-bridge] [${binding.name}] alerted: ${messages.length} unsubscribed DM(s) from ${sender}`);
   }
 
@@ -111,11 +131,17 @@ export function createUnsubscribedDmWatch(options: UnsubscribedDmWatchOptions) {
           const cacheKey = `${binding.name}:${userId}`;
           const channelId = dmChannelIds.get(cacheKey) ?? await openDm(token, userId);
           dmChannelIds.set(cacheKey, channelId);
-          if (isSubscribed(binding, channelId)) continue;
+          if (isSubscribed(binding, channelId)) {
+            console.log(`[discord-bridge] [${binding.name}] DM check: ${sender} subscribed`);
+            continue;
+          }
 
           const newestFirst = (await fetchRecent(token, channelId)).sort((a, b) => snowflakeCompare(b.id, a.id));
           const lastReply = newestFirst.findIndex((event) => event.author?.id !== userId);
           const unanswered = lastReply === -1 ? newestFirst : newestFirst.slice(0, lastReply);
+          const total = newestFirst.filter((event) => event.author?.id === userId).length;
+          // Logged even at zero, so a quiet check can be told apart from one that never ran.
+          console.log(`[discord-bridge] [${binding.name}] DM check: ${sender} ${total} message(s), ${unanswered.length} unanswered`);
           await enqueue(binding, sender, channelId, unanswered);
         } catch (error) {
           console.error(`[discord-bridge] [${binding.name}] could not check for DMs from ${sender}: ${String(error)}`);
